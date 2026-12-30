@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>مقسّم مقاطع يوتيوب</title>
+<style>
+:root{color-scheme:light;--bg:#eef2f4;--card:#fff;--ink:#14252e;--line:#c5d1d8;--acc:#0b7a75;--on:#fff;--cut:#e0a100}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10191f;--card:#19262e;--ink:#e6eef2;--line:#344852;--acc:#3cc1b8;--on:#08201e;--cut:#f2bd3d}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+main{max-width:640px;margin:auto}
+h1{font-size:1.4rem;margin:0 0 12px}
+input,button{font:inherit;border-radius:6px;border:1px solid var(--line);padding:8px 10px;background:var(--card);color:var(--ink);min-width:0}
+button{cursor:pointer}
+.main{background:var(--acc);color:var(--on);border-color:var(--acc)}
+.full{width:100%}
+.screen{aspect-ratio:16/9;background:#000;margin:12px 0 0}
+.screen>*{width:100%;height:100%}
+#bar{position:relative;height:14px;background:var(--line);margin-bottom:14px;direction:ltr}
+#bar i{position:absolute;top:0;bottom:0;background:var(--cut);border-inline:1px solid var(--bg)}
+.row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row .name{grid-column:1/-1}
+.time{direction:ltr;text-align:center}
+#msg{min-height:1.6em;color:var(--acc);margin:8px 0}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<main>
+<h1>قسّم فيديو يوتيوب إلى مقاطع</h1>
+<input id="url" class="full" dir="ltr" placeholder="https://youtu.be/...">
+<button id="load" class="main full">تحميل الفيديو</button>
+<div class="screen"><div id="player"></div></div>
+<div id="bar"></div>
+<div id="rows"></div>
+<p id="msg" role="status"></p>
+<div class="acts">
+<button id="add">إضافة مقطع</button>
+<button id="all" class="main">تشغيل الكل بالترتيب</button>
+<button id="copy">نسخ الروابط</button>
+</div>
+<p>اكتب الوقت بالشكل 2:30 أو 1:05:00، أو شغّل الفيديو واضغط «من هنا» و«إلى هنا».</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let player,ready=false,vid='',segs=[{n:'',a:'0:00',b:'1:00'}],queue=[],current=null;
+try{const s=JSON.parse(localStorage.getItem('yt-segs'));if(s){vid=s.vid;segs=s.segs;$('url').value=s.url}}catch(e){}
+const say=t=>$('msg').textContent=t;
+const save=()=>{try{localStorage.setItem('yt-segs',JSON.stringify({vid,segs,url:$('url').value}))}catch(e){}};
+function sec(t){const p=String(t).trim().split(':');if(p.length>3||p.some(x=>!/^\d+$/.test(x)))return NaN;return p.reduce((s,x)=>s*60+ +x,0)}
+function fmt(s){s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x}
+const valid=s=>sec(s.b)>sec(s.a);
+function idOf(u){const m=u.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);return m?m[1]:null}
+function bar(){const d=ready&&player.getDuration?player.getDuration():0;$('bar').innerHTML=d?segs.filter(valid).map(s=>`<i style="left:${Math.min(100,sec(s.a)/d*100)}%;width:${Math.max(0,(Math.min(d,sec(s.b))-sec(s.a))/d*100)}%"></i>`).join(''):''}
+function el(tag,props){return Object.assign(document.createElement(tag),props)}
+function render(){
+$('rows').replaceChildren(...segs.map((s,i)=>{
+const row=el('div',{className:'row'});
+const field=(k,cls,label)=>{const f=el('input',{className:cls,value:s[k],placeholder:label});f.setAttribute('aria-label',label);f.oninput=()=>{s[k]=f.value;save();bar()};return f};
+const btn=(t,fn,cls='')=>el('button',{textContent:t,onclick:fn,className:cls});
+const mark=k=>()=>{if(!ready)return say('حمّل الفيديو أولاً.');s[k]=fmt(player.getCurrentTime());save();render()};
+const a=field('a','time','البداية'),b=field('b','time','النهاية');
+row.append(field('n','name','اسم المقطع '+(i+1)),a,b,
+btn('تشغيل',()=>{queue=[];play(s)},'main'),btn('من هنا',mark('a')),btn('إلى هنا',mark('b')),
+btn('حذف',()=>{segs.splice(i,1);queue=[];save();render()}));
+return row}));
+bar()}
+function play(s){
+if(!ready)return say('حمّل الفيديو أولاً.');
+if(!valid(s))return say('يجب أن يكون وقت النهاية بعد وقت البداية، مثل 1:00 ثم 2:30.');
+current=s;player.loadVideoById({videoId:vid,startSeconds:sec(s.a),endSeconds:sec(s.b)});
+say('يُشغَّل: '+(s.n||fmt(sec(s.a))+' – '+fmt(sec(s.b))))}
+function load(){
+const id=idOf($('url').value);
+if(!id)return say('الرابط غير صالح. انسخ رابط الفيديو من زر المشاركة.');
+vid=id;save();say('');
+if(!window.YT||!YT.Player)return say('لم يتصل المشغّل بيوتيوب. تحقق من الإنترنت.');
+if(ready)return player.cueVideoById(id);
+if(player)return;
+player=new YT.Player('player',{videoId:id,playerVars:{playsinline:1,rel:0},events:{
+onReady:()=>{ready=true;bar()},
+onStateChange:e=>{bar();if(e.data===0&&current&&queue.length&&player.getCurrentTime()>=sec(current.b)-1.5)play(queue.shift())},
+onError:e=>say(e.data===153?'ارفع الملف على استضافة، فهو لا يعمل مباشرة من الهاتف.':'تعذّر التشغيل. ربما منع صاحب الفيديو تضمينه.')}})}
+$('load').onclick=load;
+$('add').onclick=()=>{const last=segs[segs.length-1];segs.push({n:'',a:last?last.b:'0:00',b:''});save();render()};
+$('all').onclick=()=>{queue=segs.filter(valid);if(!queue.length)return say('أضف مقطعاً واحداً صحيحاً على الأقل.');play(queue.shift())};
+$('copy').onclick=()=>{if(!vid)return say('حمّل الفيديو أولاً.');
+const t=segs.filter(valid).map((s,i)=>`${s.n||'مقطع '+(i+1)}: https://www.youtube.com/embed/${vid}?start=${sec(s.a)}&end=${sec(s.b)}`).join('\n');
+if(!t)return say('لا توجد مقاطع صحيحة لنسخها.');
+navigator.clipboard.writeText(t).then(()=>say('نُسخت الروابط.'),()=>prompt('انسخ الروابط:',t))};
+window.onYouTubeIframeAPIReady=()=>{if(vid)load()};
+render();
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
